@@ -83,12 +83,18 @@ def _heading(angle, tilt=0.0):
     return np.array([forward, np.cross(up, forward), up])
 
 
-def figure_joints(pattern, square):
+def _wave(lift, swing):
+    # right arm goes from resting (lift=0) to up (lift=1), swing is -1..1
+    up = {"r_elbow": (-0.95, -0.8, 2.0), "r_hand": (-1.0, -1.0 - 0.45 * swing, 2.9)}
+    return {k: (1 - lift) * np.array(JOINTS[k]) + lift * np.array(v) for k, v in up.items()}
+
+
+def figure_joints(pattern, square, lift=0, swing=0):
     centre = np.array([pattern[0] - 1, pattern[1] - 1, 0]) * square / 2
     axes = _heading(BODY_TURN)
     # shift back a little so the whole body, legs included, is centred
     return {name: centre + SIZE * square * (np.array(p) - [0.35, 0, 0]) @ axes
-            for name, p in JOINTS.items()}
+            for name, p in {**JOINTS, **_wave(lift, swing)}.items()}
 
 
 def _box(centre, axes, sides):
@@ -125,8 +131,8 @@ def _head(joints, square):
     return cube, eyes + smile
 
 
-def figure_blocks(pattern, square):
-    joints = figure_joints(pattern, square)
+def figure_blocks(pattern, square, lift=0, swing=0):
+    joints = figure_joints(pattern, square, lift, swing)
     width = SIZE * THICKNESS * square
     body = [_beam(joints[a], joints[b], width) for a, b in LIMBS]
     flat = np.eye(3)
@@ -197,8 +203,8 @@ def _draw_face(img, zbuffer, corners, colour, intrinsics, R, t, line):
     patch[nearer & (edge > 0)] = np.array(colour) * 0.35
 
 
-def draw_figure(img, intrinsics, R, t, pattern, square):
-    blocks = figure_blocks(pattern, square)
+def draw_figure(img, intrinsics, R, t, pattern, square, lift=0, swing=0):
+    blocks = figure_blocks(pattern, square, lift, swing)
     out = _shadow(img, blocks, intrinsics, R, t, square)
     zbuffer = np.full(img.shape[:2], np.inf)
     line = max(2, img.shape[1] // 500)

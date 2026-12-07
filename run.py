@@ -4,9 +4,10 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from PIL import Image
 
 from calib import calibrate
-from calib.ar import align_poses, draw_figure
+from calib.ar import HEAD_TURN, align_poses, draw_figure, figure_blocks
 from calib.camera import project, undistortion_maps
 from calib.corners import (board_points, find_corners, guess_pattern, load_gray)
 
@@ -85,6 +86,47 @@ def save_ar(out, result, paths, pattern, square):
     for path, (R, t) in zip(paths, poses):
         img = draw_figure(read_colour(path), result.intrinsics, R, t, pattern, square)
         cv2.imwrite(str(folder / path.name), shrink(img, 800))
+    return poses
+
+
+def _facing(pose, intr, size, pattern, square):
+    R, t = pose
+    # skip photos where the figure goes out of frame
+    pts = np.vstack([v for v, _ in figure_blocks(pattern, square, lift=1)])
+    px = project(pts, intr, R, t)
+    if (px < 20).any() or (px > np.array(size) - 20).any():
+        return -2
+    centre = np.array([pattern[0] - 1, pattern[1] - 1, 0]) * square / 2
+    to_cam = -R.T @ t - centre
+    look = np.array([np.cos(HEAD_TURN), np.sin(HEAD_TURN), 0])
+    return look @ to_cam / np.linalg.norm(to_cam)
+
+
+def save_wave(out, result, path, pose, pattern, square):
+    img = shrink(read_colour(path), 1200)
+    intr = result.intrinsics.copy()
+    intr[:4] *= img.shape[1] / read_colour(path).shape[1]
+
+    # crop around the board, with some room above for the arm
+    corners = project(board_points(pattern, square), intr, *pose)
+    lo, hi = corners.min(axis=0), corners.max(axis=0)
+    pad = 0.3 * (hi - lo)
+    x0, y0 = np.maximum(lo - pad, 0).astype(int)
+    x1, y1 = (hi + pad).astype(int)
+
+    # arm up, wave twice, arm down
+    ease = (1 - np.cos(np.linspace(0, np.pi, 8))) / 2
+    moves = ([(a, 0) for a in ease] + [(1, np.sin(p)) for p in np.linspace(0, 4 * np.pi, 25)]
+             + [(a, 0) for a in ease[::-1]])
+    frames = []
+    for lift, swing in moves:
+        frame = draw_figure(img, intr, *pose, pattern, square, lift, swing)[y0:y1, x0:x1]
+        frames.append(Image.fromarray(cv2.cvtColor(shrink(frame, 420), cv2.COLOR_BGR2RGB)))
+    # one palette for all frames keeps the gif small and stops flicker
+    pal = frames[len(frames) // 2].quantize(128)
+    frames = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
+    frames[0].save(out / "wave.gif", save_all=True, append_images=frames[1:],
+                   duration=70, loop=0, optimize=True)
 
 
 def main():
@@ -137,7 +179,10 @@ def main():
     }
     (out / "calibration.json").write_text(json.dumps(report, indent=2))
     save_figures(out, result, obj, paths, points, size)
-    save_ar(out, result, paths, pattern, args.square)
+    poses = save_ar(out, result, paths, pattern, args.square)
+    # closest to a head-on look at the face
+    face = max(range(len(paths)), key=lambda i: _facing(poses[i], result.intrinsics, size, pattern, args.square))
+    save_wave(out, result, paths[face], poses[face], pattern, args.square)
     print(f"\nsaved to {out}/")
 
 

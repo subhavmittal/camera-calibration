@@ -7,17 +7,18 @@ camera is calibrated, it knows where the board is in every photo, so it can stan
 a little blocky stick figure on it.
 
 <p>
-  <img src="results/ar/1000117668.jpg?v=2" width="24%">
   <img src="results/ar/1000117669.jpg?v=2" width="24%">
   <img src="results/ar/1000117672.jpg?v=2" width="24%">
-  <img src="results/ar/1000117673.jpg?v=2" width="24%">
-  <img src="results/ar/1000117674.jpg?v=2" width="24%">
-  <img src="results/ar/1000117676.jpg?v=2" width="24%">
+  <img src="results/ar/1000117668.jpg?v=2" width="24%">
   <img src="results/ar/1000117677.jpg?v=2" width="24%">
 </p>
 
 The photos are of a printed board taped to my desk, taken with a Pixel 8. The figure
 stays put; the last shot is from the far side, so you see its back.
+
+It can wave too:
+
+<img src="results/wave.gif" width="360">
 
 ## Running it
 

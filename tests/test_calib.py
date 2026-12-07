@@ -139,6 +139,11 @@ class TestAR(unittest.TestCase):
             self.assertEqual(corners.shape, (8, 3))           # every part is a cuboid
             self.assertLess(corners[:, 2].max(), 0.05)        # and none sinks in
 
+    def test_wave_lifts_the_hand(self):
+        rest, up = figure_joints((7, 7), 1.0), figure_joints((7, 7), 1.0, lift=1)
+        self.assertLess(up["r_hand"][2], up["neck"][2])       # above the neck
+        np.testing.assert_allclose(up["l_hand"], rest["l_hand"])
+
     def test_poses_share_one_board_frame(self):
         quarter = rodrigues(np.array([0, 0, np.pi / 2]))
         centre = np.array([3, 3, 0.0])
