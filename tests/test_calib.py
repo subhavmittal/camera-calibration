@@ -4,8 +4,9 @@ import cv2
 import numpy as np
 
 from calib import calibrate
+from calib.ar import FACES, cube_vertices, visible_faces
 from calib.camera import camera_matrix, project
-from calib.corners import board_points, find_corners
+from calib.corners import board_points, find_corners, guess_pattern
 from calib.homography import find_homography
 from calib.lm import levenberg_marquardt
 from calib.rotation import log_map, rodrigues
@@ -122,6 +123,19 @@ class TestRenderedImages(unittest.TestCase):
         np.testing.assert_allclose(result.intrinsics[:2], LENS[:2], rtol=0.005)
         np.testing.assert_allclose(result.intrinsics[2:4], LENS[2:4], atol=3)
         self.assertAlmostEqual(result.intrinsics[4], LENS[4], delta=0.02)
+
+    def test_guess_pattern(self):
+        poses = make_poses(3, np.random.default_rng(3), near=18, shift=1)
+        self.assertEqual(guess_pattern([render(LENS, R, t) for R, t in poses]), (9, 6))
+
+
+class TestAR(unittest.TestCase):
+    def test_cube_stands_towards_the_camera(self):
+        vertices = cube_vertices((9, 6), 1.0)
+        R, t = np.eye(3), np.array([-4, -2.5, 15.0])  # looking straight down
+        self.assertLess((vertices @ R.T + t)[:, 2].min(), 15)
+        # seen from straight above, only the top face is visible
+        self.assertEqual([FACES[k] for k in visible_faces(vertices, R, t)], [(4, 7, 6, 5)])
 
 
 if __name__ == "__main__":

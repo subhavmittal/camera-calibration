@@ -1,77 +1,120 @@
-# Camera Calibration from First Principles
+# Camera calibration from scratch, plus a bit of AR
 
-A monocular camera calibration library written from scratch in NumPy. It estimates
-the intrinsic parameters, lens distortion and per-view pose of a camera from photos
-of a planar checkerboard.
+I wanted to understand what actually happens inside `calibrateCamera`, so this
+does it in NumPy: finding the checkerboard corners, getting a first estimate with
+Zhang's method, and refining it with my own Levenberg-Marquardt solver. Once the
+camera is calibrated, it knows where the board is in every photo, so it can stand
+a cube on it.
 
-- **Zhang's method** for a closed-form initial estimate (homographies, then intrinsics and extrinsics).
-- **Pinhole camera model with Brown-Conrady lens distortion**: radial (k1, k2, k3) and tangential (p1, p2).
-- **Levenberg-Marquardt solver** (written from scratch) that jointly refines all
-  parameters by minimizing reprojection error.
-- **Parameter uncertainty**: standard errors for every intrinsic parameter.
-- **Cross-checked against OpenCV's `calibrateCamera`**. OpenCV is used only to detect
-  corners, resample images and as the reference. The calibration itself is NumPy.
+<p>
+  <img src="results/ar/1000117668.jpg" width="24%">
+  <img src="results/ar/1000117673.jpg" width="24%">
+  <img src="results/ar/1000117676.jpg" width="24%">
+  <img src="results/ar/1000117677.jpg" width="24%">
+</p>
 
-## Installation
+The photos are of a printed board taped to my desk, taken with a Pixel 8.
+
+## Running it
 
     git clone https://github.com/subhavmittal/camera-calibration.git
     cd camera-calibration
     pip install -r requirements.txt
+    python3 run.py images/
 
-## Usage
+This prints the camera parameters and writes everything to `results/`, including
+a cube drawn on every photo in `results/ar/`.
 
-    python3 run.py images/ --square 25
+To use your own camera, put 10-20 photos of a checkerboard in `images/`. Keep
+focus and zoom fixed, keep all photos in the same orientation, keep the board
+really flat, tilt it in different directions and get it near the corners of the
+frame. The number of inner corners is detected automatically (or pass
+`--pattern 9x6`), and `--square 25` sets the side of a square, for example in mm.
 
-Put 10-20 photos of the board in `images/`. `--square` is the side of one square
-and only sets the units of the translations. The number of inner corners is
-detected automatically, or can be given as `--pattern 9x6`.
+## What I got
 
-For good results, keep focus and zoom fixed, keep the board flat, tilt it in
-different directions, and cover the corners of the frame (that is where
-distortion is visible). iPhone HEIC files need converting first:
+9 photos, 3072x4080, board with 7x7 inner corners:
 
-    sips -s format jpeg *.HEIC --out .
+| | value | std error |
+|---|---|---|
+| fx, fy (px) | 3004.3, 2994.5 | 21.3, 21.9 |
+| cx, cy (px) | 1537.5, 2041.7 | 5.2, 7.1 |
+| k1, k2, k3 | 0.195, -1.248, 2.065 | 0.011, 0.075, 0.154 |
+| p1, p2 | 0.0047, -0.0013 | 0.0007, 0.0006 |
+| RMS reprojection error | 1.71 px | |
 
-The script prints the estimated parameters next to OpenCV's, the RMS reprojection
-error of each method and the error of every view. It writes to `results/`:
-`calibration.json`, the worst view with detected (circles) and reprojected (crosses)
-corners, and an undistorted example.
+OpenCV's `calibrateCamera`, given the same corners, lands on the same numbers
+(RMS 1.7111 px for both), so the solver does what it should.
 
-### As a library
+Detected corners (green circles) and where the model puts them (red crosses), on
+the photo with the largest error:
 
-    from calib import calibrate
-    from calib.corners import board_points
+<img src="results/reprojection_worst.jpg" width="45%">
 
-    obj = board_points((9, 6), square=25)          # (N, 3) board corners, Z = 0
-    result = calibrate(obj, image_points, (w, h))  # image_points: list of (N, 2) arrays
-    result.K, result.dist, result.rms, result.std
+### What is not great about it
 
-## Validation
+1.71 px is high. A careful calibration usually gets under 1 px. My guess at the
+reasons: the paper was only taped down and is a little wavy, the tape runs over
+the outer squares, and the focus moved between the far and close shots.
 
-The test suite (`python3 -m unittest discover tests`) checks:
+The distortion terms are the weakest part. No corner gets close to the edges of
+the frame, so out there the model is only extrapolating. You can see it when
+undistorting (original on the left): straight edges bend near the border.
 
-- the rotation, homography, closed-form intrinsics and Levenberg-Marquardt pieces on their own;
-- recovery of a known synthetic camera (with lens distortion and pixel noise) to within 3 standard errors;
-- **agreement with OpenCV** on the same corners: the RMS reprojection errors differ
-  by at most 1e-5 px on this synthetic data, parameters agree to well within their
-  standard errors, and the standard errors agree to within 2%;
-- an end-to-end run on rendered checkerboard images, including corner detection.
+<img src="results/undistorted.jpg" width="80%">
 
-These comparisons use synthetic data, where the true camera is known. On real photos
-`run.py` prints the same comparison for your own images.
+Setting k3 to zero bent things much less in my tests, at the cost of a higher
+error (2.00 px). I kept the full model, but I would not use it to undistort
+photos. The focal length also moves by a few percent between distortion models,
+so it is less certain than the standard error suggests.
 
-## Project structure
+## How it works
+
+**Finding corners** (`calib/corners.py`) is a simplified version of the idea
+behind OpenCV's sector-based detector (Duda and Frese, BMVC 2018):
+
+1. Average the image along short lines through every pixel. At a checkerboard
+   corner one diagonal is all dark and the other all bright.
+2. Keep the points where a small circle around them changes colour four times.
+3. Grow a grid from those points and pick out the full board.
+4. Refine each corner to sub-pixel precision using the image gradients.
+
+I tuned it on my own photos, so expect to adjust thresholds for very different
+lighting or very small boards.
+
+**Calibration** is Zhang's method for the starting point, then Levenberg-Marquardt
+on all parameters at once (details below).
+
+**The cube** (`calib/ar.py`) is defined in board coordinates, moved into the
+camera with that photo's rotation and translation, and projected with the same
+lens model. Only the faces turned towards the camera are drawn, farthest first.
+
+OpenCV is still used for reading, resizing and drawing images, and as the
+reference to compare against.
+
+## Tests
+
+    python3 -m unittest discover tests
+
+They check the individual pieces, recovery of a known synthetic camera,
+agreement with OpenCV's solver on the same points, corner detection on rendered
+boards, and that the cube stands on the right side of the board.
+
+## Layout
 
     run.py              command line interface
     calib/
-      calibrate.py      full pipeline: Zhang's initialisation, then LM refinement, uncertainty
+      corners.py        checkerboard detection
+      calibrate.py      full pipeline: Zhang's initialisation, then LM refinement
       zhang.py          intrinsics and extrinsics from homographies
       homography.py     DLT homography with Hartley normalisation
       lm.py             Levenberg-Marquardt solver
       camera.py         pinhole projection and lens distortion
       rotation.py       Rodrigues formula and its inverse
-      corners.py        checkerboard detection (via OpenCV)
-    tests/test_calib.py
+      ar.py             cube overlay
+    images/             my calibration photos
+    results/            output from running on them
+    tests/
 
 ## The math
 
@@ -133,9 +176,10 @@ not constrain that parameter well.
 - No outlier rejection: a view with an unusually large error is flagged, and
   should be removed by hand.
 
-## Reference
+## References
 
-Z. Zhang, *A flexible new technique for camera calibration*, IEEE TPAMI, 22(11), 2000.
+- Z. Zhang, *A flexible new technique for camera calibration*, IEEE TPAMI, 22(11), 2000.
+- A. Duda and U. Frese, *Accurate detection and localization of checkerboard corners for calibration*, BMVC 2018.
 
 ## Author
 

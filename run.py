@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 
 from calib import calibrate
+from calib.ar import draw_cube
 from calib.camera import project, undistortion_maps
 from calib.corners import (board_points, find_corners, guess_pattern, load_gray)
 
@@ -50,22 +51,39 @@ def opencv_reference(obj, points, size):
     return rms, np.array([K[0, 0], K[1, 1], K[0, 2], K[1, 2], *dist.ravel()[:5]])
 
 
+def read_colour(path):
+    return cv2.imread(str(path), cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
+
+
+def shrink(img, width):
+    scale = width / img.shape[1]
+    return cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+
+
 def save_figures(out, result, obj, paths, points, size):
     worst = int(np.argmax(result.view_errors))
-    img = cv2.imread(str(paths[worst]), cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
+    img = read_colour(paths[worst])
     predicted = project(obj, result.intrinsics, result.rotations[worst],
                         result.translations[worst])
-    r = max(3, size[0] // 300)
+    r = max(3, size[0] // 200)
     overlay = img.copy()
     for found, model in zip(points[worst], predicted):
-        cv2.circle(overlay, tuple(map(int, found.round())), r, (0, 255, 0), 2)
+        cv2.circle(overlay, tuple(map(int, found.round())), r, (0, 255, 0), 4)
         cv2.drawMarker(overlay, tuple(map(int, model.round())), (0, 0, 255),
-                       cv2.MARKER_CROSS, 2 * r, 1)
-    cv2.imwrite(str(out / "reprojection_worst.jpg"), overlay)
+                       cv2.MARKER_CROSS, 2 * r, 3)
+    cv2.imwrite(str(out / "reprojection_worst.jpg"), shrink(overlay, 1000))
 
     undistorted = cv2.remap(img, *undistortion_maps(result.intrinsics, size),
                             cv2.INTER_LINEAR)
-    cv2.imwrite(str(out / "undistorted.jpg"), np.hstack([img, undistorted]))
+    cv2.imwrite(str(out / "undistorted.jpg"), shrink(np.hstack([img, undistorted]), 1600))
+
+
+def save_ar(out, result, paths, pattern, square):
+    folder = out / "ar"
+    folder.mkdir(exist_ok=True)
+    for path, R, t in zip(paths, result.rotations, result.translations):
+        img = draw_cube(read_colour(path), result.intrinsics, R, t, pattern, square)
+        cv2.imwrite(str(folder / path.name), shrink(img, 800))
 
 
 def main():
@@ -118,6 +136,7 @@ def main():
     }
     (out / "calibration.json").write_text(json.dumps(report, indent=2))
     save_figures(out, result, obj, paths, points, size)
+    save_ar(out, result, paths, pattern, args.square)
     print(f"\nsaved to {out}/")
 
 
