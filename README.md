@@ -8,12 +8,16 @@ a little blocky stick figure on it.
 
 <p>
   <img src="results/ar/1000117668.jpg" width="24%">
+  <img src="results/ar/1000117669.jpg" width="24%">
+  <img src="results/ar/1000117672.jpg" width="24%">
   <img src="results/ar/1000117673.jpg" width="24%">
-  <img src="results/ar/1000117676.jpg" width="24%">
   <img src="results/ar/1000117674.jpg" width="24%">
+  <img src="results/ar/1000117676.jpg" width="24%">
+  <img src="results/ar/1000117677.jpg" width="24%">
 </p>
 
-The photos are of a printed board taped to my desk, taken with a Pixel 8.
+The photos are of a printed board taped to my desk, taken with a Pixel 8. The figure
+stays put; the last shot is from the far side, so you see its back.
 
 ## Running it
 
@@ -89,8 +93,13 @@ on all parameters at once (details below).
 smile. They are defined in board coordinates, moved into the camera with that
 photo's rotation and translation, and projected with the same lens model. A depth
 buffer sorts out which block is in front, each face is lit by its direction, and
-a soft shadow sits on the paper. The figure turns to suit each viewpoint and looks
-at the camera, so its heading is not fixed between photos.
+a soft shadow sits on the paper. The figure never moves: only the camera does, so
+photos from different sides show different sides of it.
+
+One catch: my board has 7x7 inner corners, so after a quarter or half turn the grid
+looks almost the same, and the corner order can start from a different corner in
+each photo. Before drawing, I flatten every photo into a top-down view and turn it
+until the paper margins and tape match the first one.
 
 OpenCV is still used for reading, resizing and drawing images, and as the
 reference to compare against.
@@ -101,7 +110,8 @@ reference to compare against.
 
 They check the individual pieces, recovery of a known synthetic camera,
 agreement with OpenCV's solver on the same points, corner detection on rendered
-boards, and that the figure sits on the right side of the board.
+boards, that the figure sits on top of the board, and that all views end up with
+the same board axes.
 
 ## Layout
 

@@ -1,18 +1,10 @@
-"""Augmented reality: sit a little blocky stick figure on the board using the
-calibrated camera and the board pose of each photo. OpenCV is only used to fill
-polygons and blur.
-
-Every part of the figure is a cuboid in board coordinates. The faces are drawn
-with a depth buffer, so blocks that overlap or cross hide each other correctly,
-and a blurred shadow on the paper ties the figure to the surface.
-"""
+# stick figure made of boxes, drawn on the board
 import cv2
 import numpy as np
 
 from .camera import project
 
-# joints as (forward, left, up), in board squares, for a figure sitting with its
-# knees up and leaning back on its hands
+# (forward, left, up) in squares
 JOINTS = {
     "hip": (0.0, 0.0, 0.25), "neck": (-0.55, 0.0, 1.85), "head": (-0.55, 0.0, 2.45),
     "chest": (-0.45, 0.0, 1.55),
@@ -26,9 +18,13 @@ LIMBS = [("hip", "chest"), ("chest", "neck"),
          ("chest", "r_elbow"), ("r_elbow", "r_hand"),
          ("hip", "l_knee"), ("l_knee", "l_foot"),
          ("hip", "r_knee"), ("r_knee", "r_foot")]
-SIZE = 1.2             # overall scale of the figure
-THICKNESS = 0.24       # side of a limb's cross-section, in squares
-HEAD = 0.95            # side of the head cube
+SIZE = 1.2   # figure scale
+THICKNESS=0.24
+HEAD = 0.95
+# facing angles (rad), 0 = right, pi/2 = towards camera in 1st photo
+BODY_TURN = 0.5
+HEAD_TURN = 1.15
+HEAD_TILT = 0.35
 BODY_COLOUR = (40, 100, 235)   # BGR
 FACE_COLOUR = (30, 25, 30)
 
@@ -38,30 +34,70 @@ FACES = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (
 LIGHT = np.array([-0.4, -0.75, -0.55])  # towards the light, in camera coordinates
 
 
-def figure_joints(pattern, square, R, t, turn=0.5):
-    """Joint positions in board coordinates. The figure sits in the middle of the
-    board, side-on in the picture, turned `turn` radians towards the viewer."""
+def _turned(R, t, quarters, pattern, square):
+    # rotate board axes by 90deg steps
+    c, s = [(1, 0), (0, 1), (-1, 0), (0, -1)][quarters]
+    Q = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
     centre = np.array([pattern[0] - 1, pattern[1] - 1, 0]) * square / 2
-    right = R[0] * [1, 1, 0]               # the image's x axis, laid on the board
-    right /= np.linalg.norm(right)
+    return R @ Q, t + R @ (centre - Q @ centre)
+
+
+def _top_view(gray, intrinsics, R, t, pattern, square):
+    # board seen from above + mask
+    reach = max(pattern) * 0.9 * square
+    steps = np.linspace(-reach, reach, 200)
+    x, y = np.meshgrid(steps + (pattern[0] - 1) * square / 2,
+                       steps + (pattern[1] - 1) * square / 2)
+    points = np.stack([x.ravel(), y.ravel(), np.zeros(x.size)], axis=1)
+    pixels = project(points, intrinsics, R, t).astype(np.float32).reshape(200, 200, 2)
+    top = cv2.remap(gray, pixels, None, cv2.INTER_LINEAR).astype(float)
+    inside = ((pixels >= 0) & (pixels <= np.array(gray.shape[::-1]) - 1)).all(axis=2)
+    return top, inside
+
+
+def align_poses(grays, intrinsics, rotations, translations, pattern, square):
+    # same board frame for all photos (board is square so the corner order flips)
+    turns = (0, 1, 2, 3) if pattern[0] == pattern[1] else (0, 2)
+    poses, reference = [], None
+    for gray, R, t in zip(grays, rotations, translations):
+        options = [_turned(R, t, k, pattern, square) for k in turns]
+        gray = cv2.GaussianBlur(gray, (0, 0), 2)
+        if reference is None:
+            best = max(options, key=lambda pose: pose[0][0, 0])
+            reference = _top_view(gray, intrinsics, *best, pattern, square)
+        else:
+            def likeness(pose):
+                top, inside = _top_view(gray, intrinsics, *pose, pattern, square)
+                both = inside & reference[1]
+                return np.corrcoef(top[both], reference[0][both])[0, 1]
+            best = max(options, key=likeness)
+        poses.append(best)
+    return poses
+
+
+def _heading(angle, tilt=0.0):
+    flat = np.array([np.cos(angle), np.sin(angle), 0])
     up = np.array([0, 0, -1.0])            # -z comes out of the board
-    near = np.cross(up, right)             # along the board, towards the viewer
-    if near @ (-R.T @ t - centre) < 0:
-        near = -near
-    forward = np.cos(turn) * right + np.sin(turn) * near
-    axes = np.array([forward, np.cross(up, forward), up])
+    forward = np.cos(tilt) * flat + np.sin(tilt) * up
+    up = np.cos(tilt) * up - np.sin(tilt) * flat
+    return np.array([forward, np.cross(up, forward), up])
+
+
+def figure_joints(pattern, square):
+    centre = np.array([pattern[0] - 1, pattern[1] - 1, 0]) * square / 2
+    axes = _heading(BODY_TURN)
     # shift back a little so the whole body, legs included, is centred
     return {name: centre + SIZE * square * (np.array(p) - [0.35, 0, 0]) @ axes
             for name, p in JOINTS.items()}
 
 
 def _box(centre, axes, sides):
-    """The 8 corners of a cuboid with edge lengths `sides` along the rows of `axes`."""
+    # 8 corners of a box
     return centre + (CORNERS * sides) @ axes
 
 
 def _beam(a, b, width):
-    """A cuboid running from a to b, a little longer so that joints close up."""
+    # box from a to b
     along = b - a
     length = np.linalg.norm(along)
     along = along / length
@@ -71,20 +107,13 @@ def _beam(a, b, width):
     return _box((a + b) / 2, axes, [length + 0.7 * width, width, width])
 
 
-def _head(joints, square, R, t, turn=0.4):
-    """The head cube, its eyes and its smile. It looks towards the camera, turned
-    a little so that a side of the cube shows."""
-    head, camera = joints["head"], -R.T @ t
-    to_camera = (camera - head) / np.linalg.norm(camera - head)
-    up = -R[1] - (-R[1] @ to_camera) * to_camera   # "up" in the picture
-    up /= np.linalg.norm(up)
-    left = np.cross(to_camera, up)
-    forward = np.cos(turn) * to_camera + np.sin(turn) * left
-    axes = np.array([forward, np.cross(up, forward), up])
+def _head(joints, square):
+    # head + eyes + smile
+    head = joints["head"]
+    axes = _heading(HEAD_TURN, HEAD_TILT)
     side = SIZE * HEAD * square
 
     def on_face(x, y, w, h):
-        """A small block standing on the front of the head, in head-side units."""
         centre = head + side * np.array([0.53, x, y]) @ axes
         return _box(centre, axes, side * np.array([0.08, w, h]))
 
@@ -96,21 +125,20 @@ def _head(joints, square, R, t, turn=0.4):
     return cube, eyes + smile
 
 
-def figure_blocks(pattern, square, R, t):
-    """All cuboids of the figure as (corners, colour) pairs."""
-    joints = figure_joints(pattern, square, R, t)
+def figure_blocks(pattern, square):
+    joints = figure_joints(pattern, square)
     width = SIZE * THICKNESS * square
     body = [_beam(joints[a], joints[b], width) for a, b in LIMBS]
     flat = np.eye(3)
     for end in ("l_hand", "r_hand", "l_foot", "r_foot"):
         body.append(_box(joints[end], flat, [1.2 * width] * 3))
-    cube, features = _head(joints, square, R, t)
+    cube, features = _head(joints, square)
     return ([(v, BODY_COLOUR) for v in body + [cube]]
             + [(v, FACE_COLOUR) for v in features])
 
 
 def _outline(corners, intrinsics, R, t):
-    """Pixel outline of a polygon, following the lens distortion along each edge."""
+    # edges follow lens distortion
     steps = np.linspace(0, 1, 12, endpoint=False)[:, None]
     points = np.vstack([a + steps * (b - a)
                         for a, b in zip(corners, np.roll(corners, -1, axis=0))])
@@ -118,9 +146,8 @@ def _outline(corners, intrinsics, R, t):
 
 
 def _shadow(img, blocks, intrinsics, R, t, square):
-    """Darken the paper under the figure, more where it touches."""
-    soft = np.zeros(img.shape[:2], np.float32)
-    contact = soft.copy()
+    # fake soft shadow
+    soft = np.zeros(img.shape[:2], np.float32); contact = soft.copy()
     for corners, _ in blocks:
         height = -corners[:, 2].max()          # lowest point above the board
         pixels = project(corners * [1, 1, 0], intrinsics, R, t).astype(np.float32)
@@ -136,7 +163,7 @@ def _shadow(img, blocks, intrinsics, R, t, square):
 
 
 def _draw_face(img, zbuffer, corners, colour, intrinsics, R, t, line):
-    """Paint one flat face wherever it is the nearest thing seen so far."""
+    # z-buffered face
     cam = corners @ R.T + t
     normal = np.cross(cam[1] - cam[0], cam[2] - cam[0])
     normal /= np.linalg.norm(normal)
@@ -171,7 +198,7 @@ def _draw_face(img, zbuffer, corners, colour, intrinsics, R, t, line):
 
 
 def draw_figure(img, intrinsics, R, t, pattern, square):
-    blocks = figure_blocks(pattern, square, R, t)
+    blocks = figure_blocks(pattern, square)
     out = _shadow(img, blocks, intrinsics, R, t, square)
     zbuffer = np.full(img.shape[:2], np.inf)
     line = max(2, img.shape[1] // 500)

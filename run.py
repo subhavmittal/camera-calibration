@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 from calib import calibrate
-from calib.ar import draw_figure
+from calib.ar import align_poses, draw_figure
 from calib.camera import project, undistortion_maps
 from calib.corners import (board_points, find_corners, guess_pattern, load_gray)
 
@@ -54,7 +54,6 @@ def opencv_reference(obj, points, size):
 def read_colour(path):
     return cv2.imread(str(path), cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
 
-
 def shrink(img, width):
     scale = width / img.shape[1]
     return cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
@@ -81,7 +80,9 @@ def save_figures(out, result, obj, paths, points, size):
 def save_ar(out, result, paths, pattern, square):
     folder = out / "ar"
     folder.mkdir(exist_ok=True)
-    for path, R, t in zip(paths, result.rotations, result.translations):
+    poses = align_poses((load_gray(p) for p in paths), result.intrinsics,
+                        result.rotations, result.translations, pattern, square)
+    for path, (R, t) in zip(paths, poses):
         img = draw_figure(read_colour(path), result.intrinsics, R, t, pattern, square)
         cv2.imwrite(str(folder / path.name), shrink(img, 800))
 

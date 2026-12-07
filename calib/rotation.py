@@ -8,7 +8,7 @@ def skew(v):
 
 
 def rodrigues(r):
-    """Axis-angle vector -> rotation matrix."""
+    # axis angle -> R
     theta = np.linalg.norm(r)
     if theta < 1e-12:
         return np.eye(3) + skew(r)
@@ -17,7 +17,7 @@ def rodrigues(r):
 
 
 def log_map(R):
-    """Rotation matrix -> axis-angle vector."""
+    # R -> axis angle
     w = np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])
     cos = np.clip((np.trace(R) - 1) / 2, -1, 1)
     sin = np.linalg.norm(w) / 2

@@ -4,12 +4,9 @@ import numpy as np
 
 
 def levenberg_marquardt(residuals, jacobian, x, max_iters=500, tol=1e-10):
-    """Minimise ||residuals(x)||^2 by solving
-    (J^T J + lambda diag(J^T J)) dx = -J^T r."""
     r = residuals(x)
-    cost = r @ r
+    cost = r@r
     lam = 1e-3
-
     for _ in range(max_iters):
         J = jacobian(x)
         JtJ, g = J.T @ J, J.T @ r

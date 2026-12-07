@@ -1,5 +1,4 @@
-"""Closed-form initial estimate from Zhang, "A flexible new technique for
-camera calibration" (2000)."""
+# Zhang 2000, closed form
 import numpy as np
 
 
@@ -15,8 +14,7 @@ def _v(H, i, j):
 
 
 def intrinsics_from_homographies(homographies, image_size):
-    """B = K^-T K^-1 is the image of the absolute conic. Each view gives
-    h1^T B h2 = 0 and h1^T B h1 = h2^T B h2."""
+    # B = K^-T K^-1, two equations per view
     w, h = image_size
     # work in roughly unit-sized pixel coordinates, otherwise V is ill-conditioned
     N = np.array([[2 / w, 0, -1],
@@ -51,8 +49,7 @@ def intrinsics_from_homographies(homographies, image_size):
 
 
 def _centred_intrinsics(V):
-    # fallback for weak views: assume the principal point is at the image centre,
-    # which leaves only B11, B22 and B33
+    # bad views -> fix principal point at centre
     b = np.linalg.svd(V[:, [0, 2, 5]])[2][-1]
     b = b * np.sign(b[0])
     if np.any(b <= 0):

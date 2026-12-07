@@ -8,7 +8,7 @@ from .lm import levenberg_marquardt
 from .rotation import log_map, rodrigues
 from .zhang import extrinsics_from_homography, intrinsics_from_homographies
 
-N_INTR = 9  # fx, fy, cx, cy, k1, k2, p1, p2, k3
+N_INTR=9 # fx fy cx cy k1 k2 p1 p2 k3
 
 
 @dataclass
@@ -64,7 +64,7 @@ def _jacobian(params, obj, views):
 
 
 def _initial_radial(K, poses, obj, views):
-    """Linear estimate of k1, k2 with K and the poses held fixed."""
+    # rough k1,k2
     A, b = [], []
     for (R, t), img in zip(poses, views):
         cam = obj @ R.T + t
@@ -79,8 +79,7 @@ def _initial_radial(K, poses, obj, views):
 
 
 def calibrate(object_points, image_points, image_size):
-    """object_points: (N, 3) board corners with Z = 0.
-    image_points: one (N, 2) array of detected corners per view."""
+    # obj pts (N,3) z=0, one (N,2) per image
     if len(image_points) < 3:
         raise ValueError("need at least 3 views of the board")
 

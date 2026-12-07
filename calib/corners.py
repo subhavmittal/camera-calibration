@@ -1,14 +1,4 @@
-"""Checkerboard detection in NumPy, a simplified take on the sector-based idea
-(Duda and Frese, "Accurate Detection and Localization of Checkerboard Corners
-for Calibration", BMVC 2018). OpenCV is only used to read and resize images.
-
-1. Radon response: average the image along short lines through each pixel. At a
-   checkerboard corner one diagonal is all dark and another all bright.
-2. Ring test: a circle around a real corner changes colour exactly four times.
-3. Grid growing: link the candidates into a cols x rows lattice.
-4. Sub-pixel refinement: every gradient near a corner is perpendicular to the
-   line joining it to the corner.
-"""
+# own checkerboard detector (radon response + grid growing)
 from collections import Counter
 
 import cv2
@@ -36,9 +26,9 @@ def _blur(img, sigma):
 
 
 def _sample(img, x, y):
-    """Bilinear interpolation, clamped at the border."""
-    x = np.clip(x, 0, img.shape[1] - 1.001)
-    y = np.clip(y, 0, img.shape[0] - 1.001)
+    # bilinear
+    x = np.clip(x, 0, img.shape[1]-1.001)
+    y = np.clip(y, 0, img.shape[0]-1.001)
     i, j = x.astype(int), y.astype(int)
     a, b = x - i, y - j
     return ((1 - b) * ((1 - a) * img[j, i] + a * img[j, i + 1])
@@ -85,7 +75,7 @@ def _ring_test(img, points, radius, samples=32):
 
 
 def _grow_grid(points, seed):
-    """Walk outwards from one point. Returns {(i, j): index into points}."""
+    # grow from seed, returns {(i,j): idx}
     d = points - points[seed]
     dist = np.linalg.norm(d, axis=1)
     near = np.argsort(dist)[1:9]
@@ -131,8 +121,7 @@ def _grow_grid(points, seed):
 
 
 def _order(points, grid, pattern):
-    """(rows, cols, 2) array, or None unless exactly one full board fits in the
-    lattice. Stray points hanging off its edge are ignored."""
+    # rows x cols, None if board not found
     cols, rows = pattern
     cells = np.array(list(grid))
     cells -= cells.min(axis=0)
@@ -187,7 +176,6 @@ def _refine(img, corners, win, iterations=20):
 
 
 def _candidates(full, max_side, radius):
-    """Corner-like points in a shrunken copy of the image, and its scale."""
     s = min(1.0, max_side / max(full.shape))
     small = cv2.resize(full, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
     small = _blur(small, 1.0).astype(np.float32)
@@ -196,7 +184,7 @@ def _candidates(full, max_side, radius):
 
 
 def _largest_block(grid):
-    """(cols, rows) of the biggest fully filled rectangle in a lattice."""
+    # biggest filled rectangle
     cells = np.array(list(grid))
     cells -= cells.min(axis=0)
     filled = np.zeros(cells.max(axis=0) + 1, bool)
@@ -214,8 +202,7 @@ def _largest_block(grid):
 
 
 def guess_pattern(grays):
-    """Find the number of inner corners. Each image votes for the largest board
-    seen in it, so one partial view or false match does not decide."""
+    # each image votes
     votes = Counter()
     for gray in grays[:7]:
         points, _ = _candidates(gray.astype(np.float32) / 255, *SCALES[0])
@@ -235,7 +222,7 @@ def guess_pattern(grays):
 
 
 def find_corners(gray, pattern):
-    """(cols * rows, 2) array of corners, row by row, or None."""
+    # returns corners row by row, or None
     full = gray.astype(np.float32) / 255
     for max_side, radius in SCALES:
         points, s = _candidates(full, max_side, radius)

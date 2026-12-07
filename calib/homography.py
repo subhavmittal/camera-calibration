@@ -15,7 +15,7 @@ def to_homogeneous(pts):
 
 
 def find_homography(src, dst):
-    """Normalized DLT for H such that dst ~ H @ src."""
+    # normalised DLT
     T_src, T_dst = normalizing_transform(src), normalizing_transform(dst)
     p = to_homogeneous(src) @ T_src.T
     q = to_homogeneous(dst) @ T_dst.T

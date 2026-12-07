@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 
 from calib import calibrate
-from calib.ar import figure_blocks, figure_joints
+from calib.ar import align_poses, figure_blocks, figure_joints
 from calib.camera import camera_matrix, project
 from calib.corners import board_points, find_corners, guess_pattern
 from calib.homography import find_homography
@@ -33,7 +33,7 @@ def make_views(intr, noise, n=12):
             for R, t in make_poses(n, rng)]
 
 
-def render(intr, R, t, ss=4):
+def render(intr, R, t, ss=4, pattern=(9, 6)):
     w, h = SIZE
     u, v = np.meshgrid((np.arange(w * ss) + 0.5) / ss - 0.5,
                        (np.arange(h * ss) + 0.5) / ss - 0.5)
@@ -43,7 +43,7 @@ def render(intr, R, t, ss=4):
     H = np.column_stack([R[:, 0], R[:, 1], t])
     X, Y, W = np.linalg.solve(H, np.column_stack([xy[:, 0], np.ones(len(pix))]).T)
     X, Y = X / W, Y / W
-    black = ((np.floor(X) + np.floor(Y)) % 2 == 0) & (X > -1) & (X < 9) & (Y > -1) & (Y < 6)
+    black = ((np.floor(X) + np.floor(Y)) % 2 == 0) & (X > -1) & (X < pattern[0]) & (Y > -1) & (Y < pattern[1])
     img = np.where(black, 30, 220).astype(np.uint8).reshape(h * ss, w * ss)
     img = cv2.resize(img, SIZE, interpolation=cv2.INTER_AREA)
     return cv2.GaussianBlur(img, (0, 0), 1)  # perfectly sharp edges bias cornerSubPix
@@ -131,16 +131,36 @@ class TestRenderedImages(unittest.TestCase):
 
 class TestAR(unittest.TestCase):
     def test_figure_sits_on_the_board(self):
-        R, t = rodrigues(np.array([0.6, 0, 0])), np.array([-4, -2.5, 15.0])
-        joints = figure_joints((9, 6), 1.0, R, t)
+        joints = figure_joints((7, 7), 1.0)
         heights = {name: -p[2] for name, p in joints.items()}  # -z is up
         self.assertGreater(min(heights.values()), 0)          # nothing below the paper
         self.assertEqual(max(heights, key=heights.get), "head")
-        feet = (joints["r_foot"] - joints["hip"]) @ R.T       # in the camera
-        self.assertGreater(feet[0], 0)                        # legs point right
-        for corners, _ in figure_blocks((9, 6), 1.0, R, t):
+        for corners, _ in figure_blocks((7, 7), 1.0):
             self.assertEqual(corners.shape, (8, 3))           # every part is a cuboid
             self.assertLess(corners[:, 2].max(), 0.05)        # and none sinks in
+
+    def test_poses_share_one_board_frame(self):
+        quarter = rodrigues(np.array([0, 0, np.pi / 2]))
+        centre = np.array([3, 3, 0.0])
+        mark = np.array([[-2, 1, 0.0]])     # something beside the board
+        grays, poses = [], []
+        for tilt in ([0.5, 0, 0], [0.3, 0.3, 0], [0.4, -0.3, 0], [0.2, 0, 0]):
+            R = rodrigues(np.array(tilt))
+            t = np.array([0, 0, 18.0]) - R @ centre
+            img = render(PINHOLE, R, t, pattern=(7, 7))
+            spot = project(mark, PINHOLE, R, t)[0].round().astype(int)
+            cv2.circle(img, tuple(map(int, spot)), 15, 0, -1)
+            grays.append(img)
+            poses.append((R, t))
+        # give each view differently turned axes, as the corner detector may
+        given = []
+        for k, (R, t) in enumerate(poses):
+            Q = np.linalg.matrix_power(quarter, k)
+            given.append((R @ Q, t + R @ (centre - Q @ centre)))
+        aligned = align_poses(grays, PINHOLE, *zip(*given), (7, 7), 1.0)
+        for (R, t), (found_R, found_t) in zip(poses, aligned):
+            np.testing.assert_allclose(found_R, R, atol=1e-9)
+            np.testing.assert_allclose(found_t, t, atol=1e-9)
 
 
 if __name__ == "__main__":

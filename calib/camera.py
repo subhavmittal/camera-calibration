@@ -1,5 +1,4 @@
-"""Pinhole camera with Brown-Conrady distortion. Intrinsics are stored as
-(fx, fy, cx, cy, k1, k2, p1, p2, k3)."""
+# intrinsics = fx fy cx cy k1 k2 p1 p2 k3
 import numpy as np
 
 
@@ -14,7 +13,7 @@ def distort(xy, dist):
 
 
 def project(points, intrinsics, R, t):
-    """World points (N, 3) -> pixels (N, 2)."""
+    # 3d -> pixels
     f, c, dist = intrinsics[:2], intrinsics[2:4], intrinsics[4:]
     cam = points @ R.T + t
     return distort(cam[:, :2] / cam[:, 2:], dist) * f + c
@@ -22,9 +21,7 @@ def project(points, intrinsics, R, t):
 
 def camera_matrix(intrinsics):
     fx, fy, cx, cy = intrinsics[:4]
-    return np.array([[fx, 0, cx],
-                     [0, fy, cy],
-                     [0, 0, 1]])
+    return np.array([[fx,0,cx], [0,fy,cy], [0,0,1]])
 
 
 def undistortion_maps(intrinsics, image_size):
