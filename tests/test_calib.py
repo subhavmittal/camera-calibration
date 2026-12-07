@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 
 from calib import calibrate
-from calib.ar import FACES, cube_vertices, visible_faces
+from calib.ar import figure_blocks, figure_joints
 from calib.camera import camera_matrix, project
 from calib.corners import board_points, find_corners, guess_pattern
 from calib.homography import find_homography
@@ -130,12 +130,17 @@ class TestRenderedImages(unittest.TestCase):
 
 
 class TestAR(unittest.TestCase):
-    def test_cube_stands_towards_the_camera(self):
-        vertices = cube_vertices((9, 6), 1.0)
-        R, t = np.eye(3), np.array([-4, -2.5, 15.0])  # looking straight down
-        self.assertLess((vertices @ R.T + t)[:, 2].min(), 15)
-        # seen from straight above, only the top face is visible
-        self.assertEqual([FACES[k] for k in visible_faces(vertices, R, t)], [(4, 7, 6, 5)])
+    def test_figure_sits_on_the_board(self):
+        R, t = rodrigues(np.array([0.6, 0, 0])), np.array([-4, -2.5, 15.0])
+        joints = figure_joints((9, 6), 1.0, R, t)
+        heights = {name: -p[2] for name, p in joints.items()}  # -z is up
+        self.assertGreater(min(heights.values()), 0)          # nothing below the paper
+        self.assertEqual(max(heights, key=heights.get), "head")
+        feet = (joints["r_foot"] - joints["hip"]) @ R.T       # in the camera
+        self.assertGreater(feet[0], 0)                        # legs point right
+        for corners, _ in figure_blocks((9, 6), 1.0, R, t):
+            self.assertEqual(corners.shape, (8, 3))           # every part is a cuboid
+            self.assertLess(corners[:, 2].max(), 0.05)        # and none sinks in
 
 
 if __name__ == "__main__":

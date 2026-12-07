@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 from calib import calibrate
-from calib.ar import draw_cube
+from calib.ar import draw_figure
 from calib.camera import project, undistortion_maps
 from calib.corners import (board_points, find_corners, guess_pattern, load_gray)
 
@@ -82,7 +82,7 @@ def save_ar(out, result, paths, pattern, square):
     folder = out / "ar"
     folder.mkdir(exist_ok=True)
     for path, R, t in zip(paths, result.rotations, result.translations):
-        img = draw_cube(read_colour(path), result.intrinsics, R, t, pattern, square)
+        img = draw_figure(read_colour(path), result.intrinsics, R, t, pattern, square)
         cv2.imwrite(str(folder / path.name), shrink(img, 800))
 
 

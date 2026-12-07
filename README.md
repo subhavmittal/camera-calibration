@@ -4,13 +4,13 @@ I wanted to understand what actually happens inside `calibrateCamera`, so this
 does it in NumPy: finding the checkerboard corners, getting a first estimate with
 Zhang's method, and refining it with my own Levenberg-Marquardt solver. Once the
 camera is calibrated, it knows where the board is in every photo, so it can stand
-a cube on it.
+a little blocky stick figure on it.
 
 <p>
   <img src="results/ar/1000117668.jpg" width="24%">
   <img src="results/ar/1000117673.jpg" width="24%">
   <img src="results/ar/1000117676.jpg" width="24%">
-  <img src="results/ar/1000117677.jpg" width="24%">
+  <img src="results/ar/1000117674.jpg" width="24%">
 </p>
 
 The photos are of a printed board taped to my desk, taken with a Pixel 8.
@@ -23,7 +23,7 @@ The photos are of a printed board taped to my desk, taken with a Pixel 8.
     python3 run.py images/
 
 This prints the camera parameters and writes everything to `results/`, including
-a cube drawn on every photo in `results/ar/`.
+the figure drawn on every photo in `results/ar/`.
 
 To use your own camera, put 10-20 photos of a checkerboard in `images/`. Keep
 focus and zoom fixed, keep all photos in the same orientation, keep the board
@@ -85,9 +85,12 @@ lighting or very small boards.
 **Calibration** is Zhang's method for the starting point, then Levenberg-Marquardt
 on all parameters at once (details below).
 
-**The cube** (`calib/ar.py`) is defined in board coordinates, moved into the
-camera with that photo's rotation and translation, and projected with the same
-lens model. Only the faces turned towards the camera are drawn, farthest first.
+**The figure** (`calib/ar.py`) is built only from cuboids: limbs, head, eyes and
+smile. They are defined in board coordinates, moved into the camera with that
+photo's rotation and translation, and projected with the same lens model. A depth
+buffer sorts out which block is in front, each face is lit by its direction, and
+a soft shadow sits on the paper. The figure turns to suit each viewpoint and looks
+at the camera, so its heading is not fixed between photos.
 
 OpenCV is still used for reading, resizing and drawing images, and as the
 reference to compare against.
@@ -98,7 +101,7 @@ reference to compare against.
 
 They check the individual pieces, recovery of a known synthetic camera,
 agreement with OpenCV's solver on the same points, corner detection on rendered
-boards, and that the cube stands on the right side of the board.
+boards, and that the figure sits on the right side of the board.
 
 ## Layout
 
@@ -111,7 +114,7 @@ boards, and that the cube stands on the right side of the board.
       lm.py             Levenberg-Marquardt solver
       camera.py         pinhole projection and lens distortion
       rotation.py       Rodrigues formula and its inverse
-      ar.py             cube overlay
+      ar.py             blocky stick figure overlay
     images/             my calibration photos
     results/            output from running on them
     tests/
